@@ -7,12 +7,31 @@ export type Note = NoteRef & { markdown: string; selection: string | null };
 export type Edit = { find: string; replace: string };
 export type NoteInfo = { path: string; title: string; size: number; mtime: number };
 export type Metadata = {
-  frontmatter: Record<string, string | string[]> | null;
+  /** The YAML as typed JSON (`{}` when there is none); null when it doesn't parse. */
+  frontmatter: Record<string, unknown> | null;
+  /** Why the front matter didn't parse; only then. */
+  frontmatterError?: string;
   headings: { level: number; text: string; line: number }[];
   links: { target: string; text: string | null }[];
   tags: string[];
   tasks: { text: string; done: boolean; line: number }[];
 };
+
+/** One of `contributes.settings` in manifest.json. */
+export type SettingSpec = {
+  key: string;
+  type: "string" | "number" | "boolean" | "select" | "secret";
+  title: string;
+  description?: string;
+  default?: unknown;
+  options?: { value: unknown; label: string }[];
+  placeholder?: string;
+};
+
+export type PickItem = { id: string; label: string; detail?: string; icon?: IconName };
+
+/** Where a command ran: the open note (quick open, a hotkey) or the menu's note, and the selected text from the editor's menu. */
+export type CommandContext = { path: string | null; selection?: string };
 
 export type Tone = "muted" | "faint" | "danger" | "accent";
 export type IconName =
@@ -77,9 +96,9 @@ export const createNote = (path: string, markdown: string) =>
 export const modifyNote = (path: string, edits: Edit[]) =>
   host.call<null>("atomd.vault.modify", { path, edits });
 
-/** Moves a note; rejects if `to` exists. Needs `atomd.vault.rename`. */
+/** Moves a note and the links to it (`updated`: the notes changed); rejects if `to` exists. Needs `atomd.vault.rename`. */
 export const renameNote = (from: string, to: string) =>
-  host.call<{ path: string }>("atomd.vault.rename", { from, to });
+  host.call<{ path: string; updated: string[] }>("atomd.vault.rename", { from, to });
 
 /** A note's front matter, headings, links, tags and tasks. Needs `atomd.metadata.get`. */
 export const getMetadata = (path: string) => host.call<Metadata>("atomd.metadata.get", { path });
@@ -103,6 +122,44 @@ export const onNoteChanged = (fn: (note: NoteRef | null) => void) =>
 /** The user pressed a button or submitted an input of one of your views. */
 export const onViewEvent = (fn: (e: ViewEvent) => void) => host.on<ViewEvent>("atomd.view.event", fn);
 
-/** The user ran one of the commands in your manifest. */
-export const onCommand = (fn: (id: string) => void) =>
-  host.on<{ id: string }>("atomd.command", (d) => fn(d.id));
+/** The user ran one of the commands in your manifest (quick open, a hotkey or a menu). */
+export const onCommand = (fn: (id: string, context: CommandContext) => void) =>
+  host.on<{ id: string; context: CommandContext }>("atomd.command", (d) =>
+    fn(d.id, d.context ?? { path: null }),
+  );
+
+/** Your settings, defaults filled in. Needs `contributes.settings` (no declaration). */
+export const getSettings = <T extends Record<string, unknown> = Record<string, unknown>>() =>
+  host.call<T>("atomd.settings.get");
+
+/** Sets one of your settings; rejects an unknown key or a wrong type. Needs `contributes.settings` (no declaration). */
+export const setSetting = (key: string, value: unknown) =>
+  host.call<null>("atomd.settings.set", { key, value });
+
+/** The user changed one of your settings in Settings. Needs `contributes.settings` (no declaration). */
+export const onSettingsChanged = (fn: (key: string, value: unknown) => void) =>
+  host.on<{ key: string; value: unknown }>("atomd.settings.changed", (d) => fn(d.key, d.value));
+
+/** Asks for text; null when cancelled. Waits for the user (no timeout). Needs `atomd.ui.prompt`. */
+export const prompt = (
+  title: string,
+  opts: { placeholder?: string; value?: string; multiline?: boolean; confirmLabel?: string } = {},
+) => host.call<string | null>("atomd.ui.prompt", { title, ...opts }, { timeout: 0 });
+
+/** Asks to confirm; false when cancelled. Waits for the user (no timeout). Needs `atomd.ui.confirm`. */
+export const confirm = (
+  title: string,
+  opts: { message?: string; confirmLabel?: string; danger?: boolean } = {},
+) => host.call<boolean>("atomd.ui.confirm", { title, ...opts }, { timeout: 0 });
+
+/** Lets the user pick one of up to 5000 items (fuzzy filter); its id, null when cancelled. Needs `atomd.ui.pick`. */
+export const pick = (items: PickItem[], opts: { title?: string; placeholder?: string } = {}) =>
+  host.call<string | null>("atomd.ui.pick", { items, ...opts }, { timeout: 0 });
+
+/** Sets your status bar item, or removes it with null; pressing it sends a "status" view event. Needs `atomd.ui.status`. */
+export const setStatus = (text: string | null, opts: { tooltip?: string; icon?: IconName } = {}) =>
+  host.post("atomd.ui.status", text === null ? { text: null } : { text, ...opts });
+
+/** Opens a note, the cursor at a 0-based line or a heading. Needs `atomd.workspace.open`. */
+export const openNote = (path: string, at: { line?: number; heading?: string } = {}) =>
+  host.call<null>("atomd.workspace.open", { path, ...at });
