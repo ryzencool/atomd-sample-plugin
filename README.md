@@ -9,13 +9,23 @@ Use it as the starting point for your own plugin:
 2. Pick an id (`a-z`, `0-9`, `-`) and set it in `manifest.json` (`id`) and
    `nsh.json` (`id`: `dev.atomd.plugin.<id>`). Change `name`, `author`,
    `description` and `repo`.
-3. Develop: `nsh check .`, then build into atomd's plugin folder and turn on
-   **Settings → Plugins → Developer mode**:
+3. Develop: `nsh check .`, then build into your vault's plugin folder and
+   turn on **Settings → Plugins → Developer mode**:
 
    ```sh
-   DEST="$HOME/Library/Application Support/atomd/plugins/word-count"
+   DEST="/path/to/your/vault/.atomd/plugins/word-count"
    nsh build . -o "$DEST" && cp manifest.json "$DEST/"
    ```
+
+   A vault's `.atomd/plugins/` works on every platform and only for that
+   vault. atomd's data folder (`plugins/` in it; on macOS
+   `~/Library/Application Support/atomd/plugins/`) works for every vault;
+   community installs go there.
+
+   Set `minAtomdVersion` in `manifest.json` to the atomd version that added
+   the newest API you call (see the version table in the
+   [Host API](https://dinox.info/guides/atomd-plugins/host-api) page).
+   This sample only uses 1.0.0 APIs; `atomd.ts` also wraps newer ones.
 
 4. Publish: follow
    [Publish your plugin](https://dinox.info/guides/atomd-plugins/publish).
