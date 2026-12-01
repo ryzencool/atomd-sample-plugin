@@ -62,7 +62,18 @@ export type SidebarContent = {
   follow?: boolean;
 };
 
-export type ViewEvent = { view: string; id: string; action: "press" | "submit"; value: string | null };
+/** `key`: the code block's, when `view` is "block". */
+export type ViewEvent = {
+  view: string; id: string; action: "press" | "submit"; value: string | null; key?: string;
+};
+
+/** A change to a note on disk; `from` is a rename's old path. */
+export type VaultChange =
+  | { kind: "created" | "modified" | "deleted"; path: string }
+  | { kind: "renamed"; path: string; from: string };
+
+/** A code block atomd asks you to draw: `key` names it (note, language, source, place). */
+export type CodeBlock = { key: string; language: string; source: string; path: string };
 
 export const params = host.params as { api: number; pluginId: string; vault: string };
 
@@ -163,3 +174,29 @@ export const setStatus = (text: string | null, opts: { tooltip?: string; icon?: 
 /** Opens a note, the cursor at a 0-based line or a heading. Needs `atomd.workspace.open`. */
 export const openNote = (path: string, at: { line?: number; heading?: string } = {}) =>
   host.call<null>("atomd.workspace.open", { path, ...at });
+
+/** Moves a note (and its own attachments) to the trash, as Delete in atomd. Needs `atomd.vault.delete`, declared by name (a prefix doesn't grant it). atomd 1.2.0. */
+export const deleteNote = (path: string) => host.call<null>("atomd.vault.delete", { path });
+
+/** A note was created, modified (saved), deleted or renamed on disk, by anyone (your own changes too). Needs `atomd.vault.list`. atomd 1.2.0. */
+export const onVaultChanged = (fn: (change: VaultChange) => void) =>
+  host.on<VaultChange>("atomd.vault.changed", fn);
+
+/** Replaces the open note's selection (inserts at the cursor when none; lines as Markdown blocks), one undo step. Needs `atomd.editor.replaceSelection`. atomd 1.2.0. */
+export const replaceSelection = (path: string, text: string) =>
+  host.call<null>("atomd.editor.replaceSelection", { path, text });
+
+/**
+ * Draws the code blocks of `language` (one of `contributes.codeBlocks` in manifest.json): `draw`
+ * returns the elements shown in place of the code, posted with `atomd.ui.block`. A block's buttons
+ * and inputs send view events with `view: "block"` and its `key`. Needs `atomd.ui.block`. atomd 1.2.0.
+ */
+export const onRenderCodeBlock = (
+  language: string,
+  draw: (block: CodeBlock) => Element[] | Promise<Element[]>,
+) =>
+  host.on<CodeBlock>("atomd.codeblock.render", async (block) => {
+    if (block.language !== language.toLowerCase()) return;
+    const body = await draw(block);
+    host.post("atomd.ui.block", { key: block.key, body });
+  });
